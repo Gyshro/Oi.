@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Escuro — Encontro com Max</title>
+<style>
+  :root{
+    --bg:#000;
+    --muted: rgba(255,255,255,0.06);
+    --dialog-bg: rgba(0,0,0,0.94);
+    --white:#fff;
+  }
+  html,body{height:100%;margin:0;background:var(--bg);font-family:Inter,Arial,sans-serif;color:var(--white);-webkit-font-smoothing:antialiased;overflow:hidden}
+  #game{position:relative;width:100%;height:100%;background:var(--bg);overflow:hidden}
+
+  /* GATO central */
+  #cat{
+    position:absolute; left:50%; bottom:120px; transform:translateX(-50%);
+    width:140px; height:140px; z-index:60; display:flex; align-items:center; justify-content:center;
+    pointer-events:none; transition:transform .12s, bottom .12s, opacity .18s;
+  }
+  #cat img{width:100%;height:100%;object-fit:contain;display:block}
+
+  /* MAX personagem (imagem no mundo) */
+  #max{
+    position:absolute; left:50%; bottom:240px; transform:translateX(-50%);
+    width:160px; height:160px; z-index:58; display:none; cursor:pointer;
+  }
+  #max img{width:100%;height:100%;object-fit:contain;display:block;border-radius:10px}
+
+  /* diálogos automáticos no topo */
+  #autoDialog{
+    position:fixed; top:16px; left:50%; transform:translateX(-50%);
+    background:rgba(0,0,0,0.66); padding:10px 14px; border-radius:10px; max-width:86%;
+    display:none; z-index:220; font-size:16px;
+  }
+  #autoDialogClose{position:absolute; right:8px; top:6px; cursor:pointer; font-size:18px}
+
+  /* DIALOG GRANDE DO MAX (com portrait e texto rolável) */
+  .maxModal{
+    position:fixed; left:50%; top:8%; transform:translateX(-50%);
+    width:92%; max-width:1000px; height:76vh; max-height:760px;
+    background:var(--dialog-bg); border-radius:14px; display:none; z-index:300; box-shadow:0 20px 48px rgba(0,0,0,0.6);
+    overflow:hidden;
+  }
+  .maxInner{display:flex; height:100%;}
+  .maxPortrait{
+    flex:0 0 170px; padding:18px; display:flex; align-items:flex-start; justify-content:center;
+    border-right:1px solid rgba(255,255,255,0.04); background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+  }
+  .maxPortrait img{width:120px;height:120px;object-fit:cover;border-radius:12px;box-shadow:0 10px 26px rgba(0,0,0,0.5)}
+  .maxContent{flex:1 1 auto; padding:18px; overflow:auto; -webkit-overflow-scrolling:touch}
+  .maxTitle{font-weight:800;font-size:20px;margin-bottom:10px}
+  .maxText{font-size:16px; line-height:1.5; white-space:pre-wrap; color:var(--white)}
+
+  .maxModalClose{position:absolute; right:12px; top:10px; background:none;border:none;color:var(--white);font-size:22px; cursor:pointer; z-index:310}
+
+  /* joystick */
+  #joy{position:fixed; left:18px; bottom:18px; width:120px; height:120px; border-radius:999px; background:var(--muted); z-index:250; touch-action:none}
+  #joy .knob{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:48px; height:48px; border-radius:50%; background:#fff}
+
+  /* sequência de fotos full-screen */
+  #photoSeq{position:fixed; left:0; top:0; width:100%; height:100%; display:none; align-items:center; justify-content:center; background:#000; z-index:400}
+  #photoSeq img{max-width:95%; max-height:95%; opacity:0; transition:opacity 1s}
+  #continueBtn{position:fixed; left:50%; transform:translateX(-50%); bottom:28px; padding:12px 18px; border-radius:12px; background:#111; color:#fff; border:2px solid #fff; display:none; z-index:450}
+
+  @media (max-width:720px){
+    .maxInner{flex-direction:column}
+    .maxPortrait{flex:0 0 auto; padding:12px; border-right:none; border-bottom:1px solid rgba(255,255,255,0.04)}
+    .maxPortrait img{width:96px;height:96px}
+    .maxContent{padding:12px}
+    .maxModal{height:78vh; top:6%}
+  }
+</style>
+</head>
+<body>
+  <div id="game">
+    <div id="cat"><img id="catImg" src="" alt="gatinho"></div>
+
+    <!-- Max personagem -->
+    <div id="max" title="Toque para falar com Max"><img id="maxImg" src="" alt="Max"></div>
+
+    <!-- diálogos automáticos -->
+    <div id="autoDialog"><span id="autoDialogClose">✕</span><div id="autoDialogText"></div></div>
+
+    <!-- Dialogo grande do Max -->
+    <div class="maxModal" id="maxModal" role="dialog" aria-modal="true">
+      <button class="maxModalClose" id="maxModalClose" aria-label="Fechar">✕</button>
+      <div class="maxInner">
+        <div class="maxPortrait" id="maxPortrait">
+          <img id="maxPortraitImg" src="" alt="Max portrait">
+        </div>
+        <div class="maxContent" id="maxContent">
+          <div class="maxTitle" id="maxModalTitle">Max</div>
+          <div class="maxText" id="maxModalText"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="joy"><div class="knob"></div></div>
+
+    <div id="photoSeq"><img id="photoImg" alt="foto"></div>
+    <button id="continueBtn">Continuar</button>
+  </div>
+
+<script>
+/* ================== Instruções rápidas ==================
+ - Coloque na mesma pasta:
+    gato.png (ou gato.jpg/gato.webp)
+    gatogif.gif (opcional, usado enquanto anda)
+    max.png (imagem do personagem Max)
+    abra1.png ... abra_todos.png (sequência de fotos)
+ - Faça Ctrl+F5 ao testar
+====================================================== */
+
+console.log('[escuro] iniciando versão com typewriter para Max.');
+
+/* ---------- helpers para carregar assets ---------- */
+function probeImage(url){
+  return new Promise(resolve=>{
+    const i = new Image();
+    i.onload = ()=> resolve(true);
+    i.onerror = ()=> resolve(false);
+    i.src = url;
+  });
+}
+async function findFirst(candidates){
+  for(const c of candidates){
+    try{ if(await probeImage(c)) return c; }catch(e){}
+  }
+  return null;
+}
+
+/* ---------- elementos ---------- */
+const catEl = document.getElementById('cat');
+const catImg = document.getElementById('catImg');
+const maxEl = document.getElementById('max');
+const maxImg = document.getElementById('maxImg');
+const autoDialog = document.getElementById('autoDialog');
+const autoDialogText = document.getElementById('autoDialogText');
+const autoDialogClose = document.getElementById('autoDialogClose');
+
+const maxModal = document.getElementById('maxModal');
+const maxModalClose = document.getElementById('maxModalClose');
+const maxModalTitle = document.getElementById('maxModalTitle');
+const maxModalText = document.getElementById('maxModalText');
+const maxPortraitImg = document.getElementById('maxPortraitImg');
+const maxContent = document.getElementById('maxContent');
+
+const joy = document.getElementById('joy');
+const knob = joy.querySelector('.knob');
+
+const photoSeq = document.getElementById('photoSeq');
+const photoImg = document.getElementById('photoImg');
+const continueBtn = document.getElementById('continueBtn');
+
+/* ---------- localizar assets ---------- */
+const candidates = {
+  cat: ['gato.png','gato.jpg','gato.webp','cat.png','cat.jpg','cat.webp'],
+  gif: ['gatogif.gif','gato_walk.gif','cat_walk.gif'],
+  max: ['max.png','max.jpg','max.webp']
+};
+let assets = { cat:null, gif:null, max:null };
+
+(async ()=>{
+  assets.cat = await findFirst(candidates.cat);
+  assets.gif = await findFirst(candidates.gif);
+  assets.max = await findFirst(candidates.max);
+
+  if(assets.cat){
+    catImg.src = assets.cat;
+    catEl.style.display = 'flex';
+    console.log('[escuro] gato carregado:', assets.cat);
+  } else {
+    // se a sua arte não existir, mostramos um fallback leve (SVG) — você insere gato.png para sua arte
+    const fallbackSvg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='white' stroke-width='2'><ellipse cx='50' cy='62' rx='22' ry='14' fill='#000'/><circle cx='40' cy='55' r='3' fill='white'/><circle cx='60' cy='55' r='3' fill='white'/><path d='M43 70 Q50 76 57 70' stroke='white' fill='none'/><path d='M20 35 Q28 18 36 28' stroke='white' fill='none'/><path d='M80 35 Q72 18 64 28' stroke='white' fill='none'/></g></svg>`;
+    catImg.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(fallbackSvg);
+    catEl.style.display = 'flex';
+    console.warn('[escuro] gato.png não encontrado; usando fallback pequeno. Para sua arte, adicione gato.png na pasta.');
+  }
+
+  if(assets.max){
+    maxImg.src = assets.max;
+    maxPortraitImg.src = assets.max;
+    // mostramos Max apenas quando a condição de aparição ocorrer; mas carregado
+    console.log('[escuro] max detectado:', assets.max);
+  } else {
+    console.warn('[escuro] max.png não encontrado — envie max.png na pasta para usar retrato e personagem');
+  }
+})();
+
+/* ---------- joystick / input ---------- */
+let dragging=false, activePointer=null, joyCenter=null;
+let speed = 0;
+const keys = {};
+window.addEventListener('keydown', e=>{
+  if(e.key==='ArrowRight' || e.key==='d') keys.right = true;
+  if(e.key==='ArrowLeft'  || e.key==='a') keys.left  = true;
+});
+window.addEventListener('keyup', e=>{
+  if(e.key==='ArrowRight' || e.key==='d') keys.right = false;
+  if(e.key==='ArrowLeft'  || e.key==='a') keys.left  = false;
+});
+
+function startDrag(e){
+  e.preventDefault();
+  dragging = true;
+  activePointer = e.pointerId;
+  const r = joy.getBoundingClientRect();
+  joyCenter = { x: r.left + r.width/2, y: r.top + r.height/2 };
+  try{ joy.setPointerCapture(activePointer); }catch(e){}
+}
+function onDrag(e){
+  if(!dragging) return;
+  if(e.pointerId != null && activePointer != null && e.pointerId !== activePointer) return;
+  const dx = e.clientX - joyCenter.x;
+  const max = 40;
+  const clamped = Math.max(-max, Math.min(max, dx));
+  knob.style.transform = `translate(calc(-50% + ${clamped}px), -50%)`;
+  speed = clamped / max;
+}
+function endDrag(e){
+  try{ if(activePointer != null) joy.releasePointerCapture(activePointer); }catch(e){}
+  dragging=false; activePointer=null;
+  knob.style.transform = 'translate(-50%,-50%)';
+  speed = 0;
+}
+joy.addEventListener('pointerdown', startDrag);
+joy.addEventListener('pointermove', onDrag);
+joy.addEventListener('pointerup', endDrag);
+joy.addEventListener('pointercancel', endDrag);
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+window.addEventListener('lostpointercapture', (ev)=>{ if(ev.pointerId === activePointer) endDrag(ev); });
+
+/* ---------- estado do jogo ---------- */
+let walked = 0;
+let maxAppeared = false;
+let maxDialogShown = false;
+
+/* troca para GIF enquanto andar se existir */
+function swapToGifIfMoving(){
+  if(!assets.cat) return;
+  if(Math.abs(speed) > 0.05 || keys.right || keys.left){
+    if(assets.gif && catImg.src !== assets.gif) catImg.src = assets.gif;
+    else if(!assets.gif && catImg.src !== assets.cat) catImg.src = assets.cat;
+  } else {
+    if(catImg.src !== assets.cat) catImg.src = assets.cat;
+  }
+}
+
+/* loop principal */
+function loop(){
+  // teclado fallback
+  if(!dragging){
+    if(keys.right && !keys.left) speed = 1;
+    else if(keys.left && !keys.right) speed = -1;
+    else speed = 0;
+  }
+
+  if(Math.abs(speed) > 0.05) walked += Math.abs(speed) * 0.9;
+
+  // condição: aparecer Max após pouco caminhar
+  if(walked > 80 && !maxAppeared){
+    maxAppeared = true;
+    // mostramos o personagem Max apenas se imagem foi detectada, caso contrário o jogador ainda pode interagir por toque
+    if(assets.max) maxEl.style.display = 'block';
+    console.log('[escuro] Max condição satisfeita (visível se max.png presente).');
+  }
+
+  // auto-trigger diálogo depois de um pouco mais de caminhada
+  if(maxAppeared && !maxDialogShown && walked > 140){
+    maxDialogShown = true;
+    openMaxDialog(); // abre o diálogo com typewriter
+  }
+
+  swapToGifIfMoving();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---------- diálogos automáticos no topo (3 msgs a cada 5s) ---------- */
+const messages = [
+  "Está tão escuro aqui...",
+  "Por que estou sozinho nesse lugar?",
+  "Tem alguém aqui...?"
+];
+let msgIndex = 0;
+autoDialogClose.onclick = ()=> autoDialog.style.display = 'none';
+
+function startAutoDialogs(){
+  autoDialog.style.display = 'block';
+  autoDialogText.textContent = messages[0];
+  msgIndex = 1;
+  const t = setInterval(()=>{
+    if(msgIndex >= messages.length){ clearInterval(t); return; }
+    autoDialog.style.display = 'block';
+    autoDialogText.textContent = messages[msgIndex++];
+  }, 5000);
+}
+startAutoDialogs();
+
+/* ========== Typewriter (escrita letra-a-letra) para o diálogo do Max ========== */
+let typewriter = {
+  text: '',
+  index: 0,
+  speed: 26,      // ms por caractere (ajuste)
+  timer: null,
+  running: false
+};
+
+function typeStart(fullText, onComplete){
+  stopType();
+  typewriter.text = fullText;
+  typewriter.index = 0;
+  typewriter.running = true;
+  maxModalText.textContent = '';
+  maxContent.scrollTop = 0;
+  function step(){
+    if(typewriter.index >= typewriter.text.length){
+      typewriter.running = false;
+      if(typeof onComplete === 'function') onComplete();
+      return;
+    }
+    const ch = typewriter.text[typewriter.index++];
+    maxModalText.textContent += ch;
+    // auto-scroll to bottom as text grows
+    maxContent.scrollTop = maxContent.scrollHeight;
+    typewriter.timer = setTimeout(step, typewriter.speed);
+  }
+  step();
+}
+
+function stopType(){
+  if(typewriter.timer) clearTimeout(typewriter.timer);
+  typewriter.timer = null;
+  if(typewriter.running){
+    // finalize immediately
+    maxModalText.textContent = typewriter.text;
+    maxContent.scrollTop = maxContent.scrollHeight;
+    typewriter.running = false;
+  }
+}
+
+/* openMaxDialog: prepara conteúdo longo, inicia typewriter */
+function openMaxDialog(){
+  // Texto exemplo extenso — você pode substituir por outro texto quando quiser
+  const longText = `Olá. Você sabe quem você é pra mim.
+Eu caminhei muito tempo por estas sombras, e hoje encontrei você.
+E eu não queria que você nunca fosse pra longe de mim, e eu arrisco em dizer que 2025 foi novamente o ano em que eu me imrpessionei com você.
+
+Por tudo.
+`;
+
+  maxModalTitle.textContent = 'Max';
+  // portrait já definido se max.png existe
+  if(assets.max){
+    maxPortraitImg.src = assets.max;
+    maxPortraitImg.style.display = 'block';
+  } else {
+    maxPortraitImg.style.display = 'none';
+  }
+  maxModal.style.display = 'block';
+  // Inicia typewriter
+  typeStart(longText, ()=> {
+    console.log('[escuro] typewriter completo');
+  });
+}
+
+/* fechar diálogo do Max: se typewriter rodando, finalize antes; se já finalizado, fechar e iniciar fotos */
+maxModalClose.addEventListener('click', ()=>{
+  if(typewriter.running){
+    stopType();
+    // keep dialog open — user can press X again to close after completed
+    return;
+  }
+  maxModal.style.display = 'none';
+  // inicia sequência de fotos depois de curto delay
+  setTimeout(()=> startPhotoSequence(), 240);
+});
+
+/* permitir tocar na imagem do personagem para abrir diálogo manualmente */
+maxEl.addEventListener('click', ()=>{
+  if(!maxDialogShown){
+    maxDialogShown = true;
+  }
+  openMaxDialog();
+});
+
+/* permitir toque central para abrir diálogo se Max não visível mas condição satisfeita */
+document.addEventListener('click', (e)=>{
+  if(maxModal.style.display === 'block' || photoSeq.style.display === 'flex') return;
+  if(maxAppeared && !maxDialogShown){
+    const cx = window.innerWidth / 2;
+    if(Math.abs(e.clientX - cx) < 120){
+      maxDialogShown = true;
+      openMaxDialog();
+    }
+  }
+});
+
+/* ========== Sequência de fotos (abraços) ========== */
+const photos = ['abra1.png','abra2.png','abra3.png','abra4.png','abra5.png','abra_todos.png'];
+function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+
+async function startPhotoSequence(){
+  console.log('[escuro] iniciando sequência de fotos');
+  photoSeq.style.display = 'flex';
+  for(const p of photos){
+    // preload to avoid flash
+    await new Promise(resolve=>{
+      const im = new Image();
+      im.onload = ()=> resolve();
+      im.onerror = ()=> { console.warn('[escuro] foto não encontrada:', p); resolve(); };
+      im.src = p;
+    });
+    photoImg.style.opacity = 0;
+    photoImg.src = p;
+    await sleep(80);
+    photoImg.style.opacity = 1;
+    await sleep(2700);
+  }
+  continueBtn.style.display = 'block';
+  console.log('[escuro] sequência concluída');
+}
+
+continueBtn.addEventListener('click', ()=>{
+  photoSeq.style.display = 'none';
+  continueBtn.style.display = 'none';
+  // reset state optionally
+  walked = 0;
+  maxAppeared = false;
+  maxDialogShown = false;
+  maxEl.style.display = 'none';
+});
+
+/* ========== diálogos automáticos (início) ========== */
+const autoMsgs = [
+  "Está tão escuro aqui...",
+  "Por que estou sozinho nesse lugar?",
+  "Tem alguém aqui...?"
+];
+let autoIdx = 0;
+autoDialogClose.addEventListener('click', ()=> autoDialog.style.display = 'none');
+
+function startAuto(){
+  autoDialog.style.display = 'block';
+  autoDialogText.textContent = autoMsgs[0];
+  autoIdx = 1;
+  const t = setInterval(()=>{
+    if(autoIdx >= autoMsgs.length){ clearInterval(t); return; }
+    autoDialog.style.display = 'block';
+    autoDialogText.textContent = autoMsgs[autoIdx++];
+  }, 5000);
+}
+startAuto();
+
+/* ========== util: swap to gif while moving (if provided) ========== */
+function swapToGifIfMoving(){
+  if(!assets.cat) return;
+  if(Math.abs(speed) > 0.05 || keys.right || keys.left){
+    if(assets.gif && catImg.src !== assets.gif) catImg.src = assets.gif;
+    else if(!assets.gif && catImg.src !== assets.cat) catImg.src = assets.cat;
+  } else {
+    if(catImg.src !== assets.cat) catImg.src = assets.cat;
+  }
+}
+
+/* main loop (also reuses swapToGifIfMoving) */
+function mainLoop(){
+  // keyboard fallback
+  if(!dragging){
+    if(keys.right && !keys.left) speed = 1;
+    else if(keys.left && !keys.right) speed = -1;
+    else speed = 0;
+  }
+  if(Math.abs(speed) > 0.05) walked += Math.abs(speed) * 0.9;
+
+  // reveal Max condition
+  if(walked > 80 && !maxAppeared){
+    maxAppeared = true;
+    if(assets.max) maxEl.style.display = 'block';
+    console.log('[escuro] Max condição satisfeita');
+  }
+
+  if(maxAppeared && !maxDialogShown && walked > 140){
+    maxDialogShown = true;
+    openMaxDialog();
+  }
+
+  swapToGifIfMoving();
+  requestAnimationFrame(mainLoop);
+}
+requestAnimationFrame(mainLoop);
+
+/* ========== Mensagens no console para você ========== */
+console.log('[escuro] pronto. Coloque na mesma pasta: gato.png (ou gato.jpg/webp), opcional gatogif.gif, max.png, abra1..abra_todos.png.');
+console.log('[escuro] Se quiser que eu preencha o texto do Max com algo especial (tom, nome, frase), me diga que eu atualizo o texto imediatamente.');
+
+</script>
+</body>
+</html>
